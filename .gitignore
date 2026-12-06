@@ -12,3 +12,10 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
+
+# Spike outputs (may contain account details from error messages)
+spikes/out/
+
+# Real project configs hold real names and Telegram ids. Only the example is committed.
+config/*.toml
+!config/project.example.toml
