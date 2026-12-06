@@ -15,7 +15,10 @@ hard to break:
   model will see.
 - Photos and files link to their copy in the evidence store, so a click opens them.
 - An existing sheet is never overwritten unless --force is given, because it
-  may hold hours of filled-in answers.
+  may hold hours of filled-in answers. When the sheet has to be rebuilt (new
+  columns), the answers already written are carried over by message id.
+- Sender tags (party, role) are optional (decision 0009): untagged senders
+  just show their name.
 
 The file contains real client messages, so it belongs under data/ (gitignored).
 """
@@ -27,18 +30,20 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from .ceip_enums import EventType
+from .ceip_enums import EventType, PhotoCategory
 from .models import Message
-from .normalize import normalize_text, role_for, site_date
+from .normalize import normalize_text, site_date
+from .project_config import ProjectConfig
 
 # Filled by the program: (column title, width)
 INFO_COLUMNS = [
     ("message_id", 11), ("site_date", 12), ("time", 7), ("sender", 20),
-    ("role", 14), ("kind", 14), ("text", 60), ("media_file", 16),
+    ("role", 14), ("party", 16), ("kind", 14), ("text", 60), ("media_file", 16),
 ]
 # Filled by Vathna: (column title, width, how to fill)
 ANSWER_COLUMNS = [
-    ("relevant", 9, "Y or N. N for greetings, thanks, 'ok', jokes, stickers."),
+    ("relevant", 9, "Y or N. N for greetings, thanks, 'ok', jokes, stickers: then leave every other column empty."),
+    ("photo_category", 14, "Photos only: pick what the photo is mainly about. Never write numbers you count in a photo."),
     ("manpower", 26, "trade = count; trade = count   e.g. general labour = 12; steel fixer = 6. Only numbers written in the message."),
     ("work_completed", 30, "What work, where, quantity if written. e.g. slab pour, L3 grid A-C"),
     ("equipment", 20, "Equipment named in the message."),
@@ -51,7 +56,7 @@ ANSWER_COLUMNS = [
     ("event_type", 30, "Pick from the list if this could be a delay/claim event. Leave empty if not."),
     ("event_description", 30, "One line: what happened and why it matters."),
     ("tomorrow_plan", 24, "Plan for the next day, if stated."),
-    ("notes", 30, "Anything the form can't hold, or doubts about the message."),
+    ("notes", 30, "Anything the form can't hold, doubts, or 'goes with msg 123' when a photo belongs to a nearby message."),
 ]
 
 _HEADER_FILL_INFO = PatternFill("solid", fgColor="D9D9D9")
@@ -90,20 +95,52 @@ def _media_file(msg: Message, media_dir: Path | None) -> Path | None:
     return next(media_dir.glob(f"{att.sha256}.*"), None)
 
 
+def read_answers(path: str | Path) -> dict[int, dict[str, object]]:
+    """
+    The filled-in yellow cells of an existing answer key: {message_id: {column: value}}.
+
+    Only rows with at least one answer are returned. Columns are matched by
+    their header text, so a sheet made with fewer columns still reads fine.
+    """
+    from openpyxl import load_workbook
+
+    ws = load_workbook(path, data_only=True)["answers"]
+    headers = [c.value for c in ws[1]]
+    if "message_id" not in headers:
+        raise ValueError(f"{path}: no message_id column on the answers sheet")
+    id_col = headers.index("message_id")
+    wanted = {h: i for i, h in enumerate(headers) if h in {c[0] for c in ANSWER_COLUMNS}}
+    out: dict[int, dict[str, object]] = {}
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        if row[id_col] is None:
+            continue
+        answers = {h: row[i] for h, i in wanted.items() if row[i] not in (None, "")}
+        if answers:
+            out[int(row[id_col])] = answers
+    return out
+
+
 def build_answer_key(
     messages: list[Message],
     out_path: str | Path,
-    roles: dict[str, str] | None = None,
+    config: ProjectConfig | None = None,
     media_dir: str | Path | None = None,
     n: int = 50,
     tz: str = "Asia/Phnom_Penh",
     force: bool = False,
+    carry: dict[int, dict[str, object]] | None = None,
 ) -> int:
-    """Write the answer-key workbook. Returns the number of messages written."""
+    """
+    Write the answer-key workbook. Returns the number of messages written.
+
+    carry: answers from an older sheet (see read_answers), written back into
+    the matching rows so a rebuild never loses work.
+    """
     out_path = Path(out_path)
     if out_path.exists() and not force:
         raise FileExistsError(f"{out_path} already exists; it may hold your answers. Use --force to replace it.")
-    roles = roles or {}
+    config = config or ProjectConfig()
+    carry = carry or {}
     media_dir = Path(media_dir) if media_dir else None
     zone = ZoneInfo(tz)
     picked = select_messages(messages, n)
@@ -116,6 +153,8 @@ def build_answer_key(
     lists = wb.create_sheet("lists")
     for i, et in enumerate(EventType, start=1):
         lists.cell(row=i, column=1, value=et.value)
+    for i, pc in enumerate(PhotoCategory, start=1):
+        lists.cell(row=i, column=2, value=pc.value)
     lists.sheet_state = "hidden"
 
     headers = [c[0] for c in INFO_COLUMNS] + [c[0] for c in ANSWER_COLUMNS]
@@ -138,7 +177,8 @@ def build_answer_key(
             site_date(msg.sent_at_utc, tz).isoformat(),
             local.strftime("%H:%M"),
             msg.sender_name,
-            role_for(msg.sender_id, roles),
+            config.role(msg.sender_id),
+            config.party_label(msg.sender_id),
             kind,
             normalize_text(msg.text),
         ]
@@ -152,6 +192,8 @@ def build_answer_key(
             except ValueError:
                 link.hyperlink = str(media.resolve())
             link.font = Font(color="0563C1", underline="single")
+        for title, value in carry.get(msg.message_id, {}).items():
+            ws.cell(row=row, column=headers.index(title) + 1, value=value)
         for col in range(1, len(headers) + 1):
             ws.cell(row=row, column=col).alignment = Alignment(wrap_text=True, vertical="top")
 
@@ -161,8 +203,11 @@ def build_answer_key(
     yes_no.add(f"{col_of['relevant']}2:{col_of['relevant']}{max(last, 2)}")
     events = DataValidation(type="list", formula1=f"=lists!$A$1:$A${len(EventType)}", allow_blank=True)
     events.add(f"{col_of['event_type']}2:{col_of['event_type']}{max(last, 2)}")
+    photos = DataValidation(type="list", formula1=f"=lists!$B$1:$B${len(PhotoCategory)}", allow_blank=True)
+    photos.add(f"{col_of['photo_category']}2:{col_of['photo_category']}{max(last, 2)}")
     ws.add_data_validation(yes_no)
     ws.add_data_validation(events)
+    ws.add_data_validation(photos)
     ws.freeze_panes = ws.cell(row=2, column=len(INFO_COLUMNS) + 1)  # keep header and text visible
 
     howto = wb.create_sheet("how to fill", 0)
@@ -172,7 +217,9 @@ def build_answer_key(
         "Fill the yellow columns on the 'answers' sheet with YOUR reading of each message.",
         "Write only what the message says. Never estimate a number from a photo (CLAUDE.md rule 4).",
         "Leave a cell empty if the message says nothing about it. Empty is an answer too.",
-        "One message can fill several columns (e.g. weather + event).",
+        "One message can fill several columns (e.g. weather + event). Most rows fill only one or two.",
+        "'thanks', 'ok', stickers: relevant = N and nothing else.",
+        "Photo with no caption: relevant = Y if it shows the site, pick photo_category, leave the rest empty.",
         "This sheet contains real client messages: keep it under data/, never commit or share it.",
     ]
     for i, line in enumerate(intro, start=1):

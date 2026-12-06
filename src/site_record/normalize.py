@@ -38,9 +38,3 @@ def site_date(sent_at_utc: datetime, tz: str = "Asia/Phnom_Penh") -> date:
         raise ValueError("sent_at_utc must be timezone-aware")
     return sent_at_utc.astimezone(ZoneInfo(tz)).date()
 
-
-def role_for(sender_id: str | None, roles: dict[str, str]) -> str | None:
-    """Map a Telegram sender id to a site role from the project config."""
-    if sender_id is None:
-        return None
-    return roles.get(sender_id)

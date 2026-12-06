@@ -3,7 +3,7 @@ Command line entry point.
 
     site-record ingest <export_dir> --project DEMO-001
     site-record days --project DEMO-001
-    site-record answer-key --project DEMO-001 --config config/project.example.toml
+    site-record answer-key --project DEMO-001            # uses config/DEMO-001.toml if it exists
 
 `days` is the first thing to run on a real export: it shows per site-day how
 many messages, photos, voice notes and files arrived, and who sent them.
@@ -12,17 +12,33 @@ That table alone tells you whether a group is rich enough to build records from.
 
 import argparse
 import sys
-import tomllib
+import shutil
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 
-from .answer_key import build_answer_key
+from .answer_key import build_answer_key, read_answers, select_messages
 from .ingest.telegram_export import parse_export
 from .models import MediaKind
 from .normalize import site_date
+from .project_config import ConfigError, load_config
 from .store import EvidenceStore
 
 DATA_ROOT = Path("data")
+CONFIG_ROOT = Path("config")
+
+
+def _config(project: str, explicit: str | None):
+    """--config if given, else config/<project>.toml if it exists, else no tags at all."""
+    path = Path(explicit) if explicit else CONFIG_ROOT / f"{project}.toml"
+    if not path.exists():
+        if explicit:
+            sys.exit(f"Config file not found: {path}")
+        return load_config(None)
+    try:
+        return load_config(path)
+    except ConfigError as e:
+        sys.exit(str(e))
 
 
 def _store(project: str) -> EvidenceStore:
@@ -62,19 +78,36 @@ def cmd_days(args) -> None:
 
 
 def cmd_answer_key(args) -> None:
-    roles = {}
-    if args.config:
-        roles = tomllib.loads(Path(args.config).read_text(encoding="utf-8")).get("roles", {})
+    config = _config(args.project, args.config)
     out = Path(args.out) if args.out else DATA_ROOT / args.project / "answer_key.xlsx"
+    if out.exists() and not args.force:
+        sys.exit(f"{out} already exists; it may hold your answers. Use --force to rebuild it "
+                 f"(answers are kept, and the old file is backed up first).")
+    carry = {}
+    if out.exists():
+        try:
+            carry = read_answers(out)
+        except PermissionError:
+            sys.exit(f"{out} is open in Excel. Close it and run again.")
+        backup = out.with_name(f"{out.stem}.backup-{datetime.now():%Y%m%d-%H%M%S}{out.suffix}")
+        shutil.copy2(out, backup)
+        print(f"Backed up the old sheet to {backup}")
     store = _store(args.project)
     messages = store.messages()
     store.close()
-    try:
-        count = build_answer_key(messages, out, roles=roles, media_dir=store.media_dir,
-                                 n=args.n, tz=args.tz, force=args.force)
-    except FileExistsError as e:
-        sys.exit(str(e))
+    count = build_answer_key(messages, out, config=config, media_dir=store.media_dir,
+                             n=args.n, tz=args.tz, force=True, carry=carry)
     print(f"Wrote {count} of {len(messages)} stored messages to {out}")
+    if carry:
+        kept = {m.message_id for m in select_messages(messages, args.n)} & set(carry)
+        print(f"Carried over answers for {len(carry)} rows")
+        lost = sorted(set(carry) - kept)
+        if lost:
+            print(f"WARNING: {len(lost)} answered rows are no longer in the sheet (ids {lost}); "
+                  f"their answers are only in the backup")
+    tagged = len(config.senders)
+    print(f"Sender tags: {tagged} tagged, {len(config.parties)} parties"
+          + ("" if tagged else " (none; that's fine, tags are optional)"))
 
 
 def main() -> None:
@@ -94,9 +127,11 @@ def main() -> None:
     pa = sub.add_parser("answer-key", help="Write an Excel sheet of N messages for your own reading")
     pa.add_argument("--project", required=True)
     pa.add_argument("--n", type=int, default=50, help="how many messages (default 50)")
-    pa.add_argument("--config", help="project TOML with a [roles] table")
+    pa.add_argument("--config", help="project TOML with optional [parties] and [senders] "
+                                     "(default: config/<project>.toml if it exists)")
     pa.add_argument("--out", help="default: data/<project>/answer_key.xlsx")
-    pa.add_argument("--force", action="store_true", help="replace an existing sheet")
+    pa.add_argument("--force", action="store_true",
+                    help="rebuild an existing sheet; answers are kept and the old file backed up")
     pa.add_argument("--tz", default="Asia/Phnom_Penh")
     pa.set_defaults(func=cmd_answer_key)
 

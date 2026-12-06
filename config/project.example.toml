@@ -1,14 +1,26 @@
-# Copy to config/<project_code>.toml and fill in. Not committed if it holds real names.
+# Copy to config/<project_code>.toml and fill in. Real files are gitignored (they hold names).
+#
+# Everything below [parties] is OPTIONAL (decision 0009). With no file at all,
+# site-record still works and each sender is just their Telegram name.
+# Tag only the people who matter; anyone not listed is untagged, which is normal.
 
 project_code = "DEMO-001"
 project_name = "Demo Shophouse Block A"
 timezone = "Asia/Phnom_Penh"
 
-# Telegram sender id (from the export's "from_id") -> role on site.
-# Roles decide who gets asked to confirm the evening draft and whose
-# messages count as an Engineer's instruction.
-[roles]
-"user1001" = "site_engineer"
-"user1002" = "foreman"
-"user1003" = "engineer_rep"   # the Engineer / consultant's representative
-"user1004" = "qs"
+# Companies in the group, as many as there are, and what each is under the contract.
+# Party types: employer, engineer, contractor, subcontractor, supplier, consultant, other
+[parties]
+"Demo Builders" = "contractor"
+"Demo Consult" = "engineer"
+"Demo Steel" = "subcontractor"
+
+# Telegram sender id (the export's "from_id") -> party and/or role. Both optional.
+# The party name must match one under [parties]. Roles are free text; keep the
+# same words across projects (site_engineer, qc_engineer, cm, foreman, qs...).
+[senders]
+"user1001" = { party = "Demo Builders", role = "site_engineer" }
+"user1002" = { party = "Demo Builders", role = "foreman" }
+"user1003" = { party = "Demo Consult", role = "engineer_rep" }
+"user1004" = { role = "qs" }
+"user1005" = { party = "Demo Steel" }

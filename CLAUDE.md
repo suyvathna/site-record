@@ -55,23 +55,31 @@ Always work inside the Anaconda environment `site-record` defined in `environmen
 
 Python 3.12, Pydantic, SQLite plus a media folder, Gemini (`google-genai`, paid tier for real data, model in `.env`), openpyxl. Phase 2: python-telegram-bot on a small VPS.
 
-## Status (10 Nov 2026)
+## Status (6 Dec 2026)
 
-Built and tested (`pytest`, 15 tests passing): Telegram export parser, normaliser, append-only evidence store with SHA-256 file hashing, record schema, CLI `ingest`, `days` and `answer-key` (Excel sheet of 50 messages for Vathna's own reading, for next step 2; added 11 Nov). Export instructions for the contractor: `docs/export-guide.md`.
+Built and tested (`pytest`, 26 tests passing): Telegram export parser, normaliser, append-only evidence store with SHA-256 file hashing, record schema, optional project config (`project_config.py`, 0009), CLI `ingest`, `days` and `answer-key` (Excel sheet of 50 messages for Vathna's own reading; `--force` rebuilds and keeps the answers). Export instructions for the contractor: `docs/export-guide.md`.
 
-Decided 11 Nov: keep the discriminated union (0005), default model `gemini-3.5-flash-lite` (0006), local Ollama model as third candidate (0007).
+Decided: keep the discriminated union (0005), default model `gemini-3.5-flash-lite` (0006), local Ollama model as third candidate (0007), sender tags optional with any number of parties (0009).
 
-Next step 1 done 11 Nov: first real export ingested as `PROJ-001` (318 messages, 31 Aug-31 Oct; format matches the parser). Findings and open questions in 0008. Role file `config/PROJ-001.toml` (gitignored, 18 senders) is waiting for Vathna to fill in.
+Next step 1 done 11 Nov: first real export ingested as `PROJ-001` (318 messages, 31 Aug-31 Oct; format matches the parser). Findings and open questions in 0008. Its config `config/PROJ-001.toml` is gitignored.
 
 Stubs with written contracts: `extract.py`, `assemble.py`, `report.py`. Draft prompt: `prompts/extract_v1.md`.
 
-## Next steps, in order
+## Goal that steers every choice
 
-1. Get one real Telegram Desktop JSON export of a past site group from a contractor contact. Run `site-record ingest` and `site-record days`. Check the export format against the notes in `ingest/telegram_export.py` and record any differences in `docs/decisions/`.
-2. Read 50 real messages by hand. Adjust `schema.py` and `prompts/extract_v1.md` to what sites actually post.
-3. Build `extract.py` with Gemini structured output. First check whether the discriminated union in `MessageExtraction.items` is accepted; if not, flatten it (see the docstring).
-4. Measure extraction on those 50 messages against Vathna's own reading before building anything else. Candidates: `gemini-3.5-flash-lite`, `gemini-3.6-flash` (0006), and a free local model via Ollama (0007; install only at this step, and remove it fully if it fails).
-5. Build `assemble.py`, then the Excel daily report and delay register in `report.py`.
+The most complete and accurate daily record from whatever the group posts, with no setup required. Every relevant message lands somewhere in the day's record (an "other site information" section if it fits nowhere else), and missing items are listed as gaps for the site engineer. Sender tags are an optional improvement, never a requirement (0009).
+
+## Next steps, in order (plan revised 6 Dec 2026)
+
+1. Done: real export ingested (0008).
+2. Ground truth, in three parts:
+   a. Done: optional sender tags (0009).
+   b. Vathna: finish the 50-message answer key (`data/PROJ-001/answer_key.xlsx`).
+   c. Vathna: write 3 full daily records by hand for 3 real days: one normal, one busy, one with a delay or problem. These are the real target, because the product is the daily record, not single messages.
+   Then adjust `schema.py` (with Vathna's approval) and the prompt to what sites actually post.
+3. Build `extract.py` with Gemini structured output (the union works with the patched schema, 0005). Read each message **with its context**: the message it replies to, nearby messages from the same day, and photos linked to a nearby caption. Every fact still keeps its own message id (rule 2).
+4. Measure against 2b and 2c before building anything else: `gemini-3.5-flash-lite`, `gemini-3.6-flash` (0006) and a free local model via Ollama (0007; install only at this step, remove fully if it fails). Also compare message-with-context against the whole day in one call. This costs money: estimate first (see Money).
+5. Build `assemble.py` (nothing dropped, gaps listed), then the Excel daily report and delay register in `report.py`.
 6. Demo: show the contact their own finished project rebuilt as daily records and a delay register.
 7. Only after the demo lands: Phase 2 live bot.
 

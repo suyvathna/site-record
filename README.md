@@ -29,10 +29,12 @@ site-record days --project PROJ-001
 `days` prints, per site day, how many messages, photos, voice notes and files arrived and from how many people.
 
 ```bash
-site-record answer-key --project PROJ-001 --config config/PROJ-001.toml
+site-record answer-key --project PROJ-001
 ```
 
-`answer-key` writes `data/PROJ-001/answer_key.xlsx`: 50 messages spread over the project, with yellow columns for your own reading. It never overwrites an existing sheet unless you pass `--force`.
+`answer-key` writes `data/PROJ-001/answer_key.xlsx`: 50 messages spread over the project, with yellow columns for your own reading. An existing sheet is only rebuilt with `--force`, which backs it up first and carries your answers into the new one.
+
+Optional: `config/<project>.toml` tags senders with a company (party) and a role. Any number of companies; untagged senders are fine. See [config/project.example.toml](config/project.example.toml) and decision 0009. The commands pick it up by themselves.
 
 How to get the export from a contractor: [docs/export-guide.md](docs/export-guide.md).
 
