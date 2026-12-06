@@ -28,4 +28,12 @@ site-record days --project PROJ-001
 
 `days` prints, per site day, how many messages, photos, voice notes and files arrived and from how many people.
 
+```bash
+site-record answer-key --project PROJ-001 --config config/PROJ-001.toml
+```
+
+`answer-key` writes `data/PROJ-001/answer_key.xlsx`: 50 messages spread over the project, with yellow columns for your own reading. It never overwrites an existing sheet unless you pass `--force`.
+
+How to get the export from a contractor: [docs/export-guide.md](docs/export-guide.md).
+
 Everything under `data/` stays on your machine and is never committed.
